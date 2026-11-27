@@ -98,24 +98,46 @@ final class VideoRecorder {
         context.restoreGState()
     }
     /**
-     Дорисовывает оверлеи внутри `playerView` поверх кадра видео.
+     Дорисовывает оверлеи поверх `playerView` после кадра видео.
 
-     Оверлеи плеера (метки, контролы) рендерятся иерархией view
-     до кадра видео и накрываются им — поэтому перерисовываются
-     отдельно после кадра.
+     Оверлеи (метки, контролы) рендерятся иерархией view до кадра
+     видео и накрываются им — поэтому перерисовываются отдельно.
+     Собираются не только сабвью `playerView`, но и все вью
+     выше него в иерархии окна: соседние контролы и метки могут
+     располагаться поверх плеера, не будучи его сабвью.
      - Parameter context: Контекст пиксель-буфера видеокадра.
      */
     private func drawPlayerViewOverlays(context: CGContext) {
         guard let playerView = self.playerView,
               let window = playerView.window else { return }
 
-        for subview in playerView.subviews where !subview.isHidden {
-            let origin = playerView.convert(subview.frame.origin, to: window)
+        for view in self.overlayViews(above: playerView) where !view.isHidden {
+            let origin = view.convert(view.bounds.origin, to: window)
             context.saveGState()
             context.translateBy(x: origin.x, y: origin.y)
-            subview.layer.render(in: context)
+            view.layer.render(in: context)
             context.restoreGState()
         }
+    }
+    /**
+     Собирает вью, отображаемые выше `playerView` в иерархии.
+
+     Включает сабвью `playerView` и соседние вью, идущие после него
+     на каждом уровне иерархии вплоть до корня окна.
+     - Parameter view: Представление плеера.
+     - Returns: Вью, отображаемые выше `playerView`.
+     */
+    private func overlayViews(above view: UIView) -> [UIView] {
+        var result = view.subviews
+        var current = view
+        while let superview = current.superview {
+            let siblings = superview.subviews
+            if let index = siblings.firstIndex(of: current) {
+                result += siblings.suffix(from: index + 1)
+            }
+            current = superview
+        }
+        return result
     }
 
 
