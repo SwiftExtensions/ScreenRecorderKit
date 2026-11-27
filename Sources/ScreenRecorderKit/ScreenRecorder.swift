@@ -5,9 +5,11 @@
 //  Created by Александр Алгашев on 04.12.2026.
 //
 
+import AVFoundation
 import Foundation
 import OSLog
 import Photos
+import UIKit
 
 /**
  Рекордер экрана приложения с сохранением видео в фотогалерею.
@@ -29,6 +31,33 @@ import Photos
  */
 public final class ScreenRecorder {
     /**
+     Плеер, кадры видео которого подмешиваются в запись экрана.
+
+     Кадр текущего `AVPlayerItem` дорисовывается в прямоугольник
+     `playerView` под иерархией view каждый кадр записи.
+     Назначается вместе с `playerView`.
+     */
+    public weak var player: AVPlayer? {
+        get { self.recorder.player }
+        set { self.recorder.player = newValue }
+    }
+    /**
+     Представление плеера: его прямоугольник на экране
+     заполняется кадром видео при записи.
+     */
+    public weak var playerView: UIView? {
+        get { self.recorder.playerView }
+        set { self.recorder.playerView = newValue }
+    }
+    
+    /**
+     Признак выполнения записи экрана.
+     */
+    public var isRecording: Bool {
+        self.recorder.isRecording
+    }
+    
+    /**
      Рекордер экрана приложения.
      */
     private let recorder = Recorder()
@@ -40,13 +69,6 @@ public final class ScreenRecorder {
      Отложенная задача остановки записи.
      */
     private var pendingStop: DispatchWorkItem?
-
-    /**
-     Признак выполнения записи экрана.
-     */
-    public var isRecording: Bool {
-        self.recorder.isRecording
-    }
 
     /**
      Создаёт рекордер экрана.

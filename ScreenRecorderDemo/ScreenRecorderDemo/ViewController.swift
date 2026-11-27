@@ -5,10 +5,12 @@
 //  Created by Александр Алгашев on 04.12.2026.
 //
 
+import AVFoundation
 import AVKit
 import Photos
 import UIKit
 
+import AVPlayerUI
 import ScreenRecorderKit
 
 /**
@@ -31,14 +33,74 @@ final class ViewController: UIViewController {
      Стек кнопок управления записью.
      */
     private let buttonStack = UIStackView()
+    /**
+     Кнопка старта записи: отключается во время записи.
+     */
+    private lazy var startButton = self.makeButton(
+        title: "Старт записи",
+        action: #selector(self.startTapped)
+    )
+    /**
+     Кнопка остановки записи: отключается, пока запись не идёт.
+     */
+    private lazy var stopButton = self.makeButton(
+        title: "Стоп",
+        action: #selector(self.stopTapped)
+    )
+    /**
+     Представление плеера для воспроизведения тестового потока.
+     */
+    private let playerView = PlayerView()
+    /**
+     Плеер тестового потока: его кадры подмешиваются в запись экрана.
+     */
+    private let player = AVPlayer()
 
     override func viewDidLoad() {
         super.viewDidLoad()
 
         self.view.backgroundColor = .systemBackground
+        self.setupPlayer()
         self.setupStack()
         self.setupRecIndicator()
         self.setupSettingsButton()
+    }
+
+    /**
+     Настраивает плеер тестового потока и его представление.
+     */
+    private func setupPlayer() {
+        self.playerView.player = self.player
+        // Кадры плеера подмешиваются в запись экрана
+        self.screenRecorder.player = self.player
+        self.screenRecorder.playerView = self.playerView
+
+        self.playerView.backgroundColor = .black
+        self.playerView.translatesAutoresizingMaskIntoConstraints = false
+        self.view.addSubview(self.playerView)
+        let layoutGuide = self.view.safeAreaLayoutGuide
+        NSLayoutConstraint.activate([
+            self.playerView.topAnchor.constraint(
+                equalTo: layoutGuide.topAnchor, constant: 16.0
+            ),
+            self.playerView.leadingAnchor.constraint(
+                equalTo: layoutGuide.leadingAnchor
+            ),
+            self.playerView.trailingAnchor.constraint(
+                equalTo: layoutGuide.trailingAnchor
+            ),
+            self.playerView.heightAnchor.constraint(
+                equalTo: self.playerView.widthAnchor,
+                multiplier: 9.0 / 16.0
+            )
+        ])
+
+        // Тестовый HLS-поток Apple
+        let streamURL = URL(
+            string: "https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/master.m3u8"
+        )!
+        self.player.replaceCurrentItem(with: AVPlayerItem(url: streamURL))
+        self.player.play()
     }
 
     /**
@@ -176,29 +238,35 @@ final class ViewController: UIViewController {
 
     /**
      Настраивает стек кнопок и метки состояния.
+
+     Стек прижат к нижней части экрана под представлением плеера.
      */
     private func setupStack() {
         self.statusLabel.textAlignment = .center
         self.statusLabel.text = "Запись не идёт"
+        self.stopButton.isEnabled = false
 
         let stack = self.buttonStack
         [
             self.statusLabel,
-            self.makeButton(title: "Старт записи", action: #selector(self.startTapped)),
-            self.makeButton(title: "Стоп", action: #selector(self.stopTapped))
+            self.startButton,
+            self.stopButton
         ].forEach(stack.addArrangedSubview)
         stack.axis = .vertical
         stack.spacing = 16.0
         stack.translatesAutoresizingMaskIntoConstraints = false
         self.view.addSubview(stack)
+        let layoutGuide = self.view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
             stack.centerXAnchor.constraint(equalTo: self.view.centerXAnchor),
-            stack.centerYAnchor.constraint(equalTo: self.view.centerYAnchor),
             stack.leadingAnchor.constraint(
                 greaterThanOrEqualTo: self.view.leadingAnchor, constant: 32.0
             ),
             stack.trailingAnchor.constraint(
                 lessThanOrEqualTo: self.view.trailingAnchor, constant: -32.0
+            ),
+            stack.bottomAnchor.constraint(
+                equalTo: layoutGuide.bottomAnchor, constant: -24.0
             )
         ])
     }
@@ -273,6 +341,8 @@ final class ViewController: UIViewController {
     private func updateRecordingState(_ isRecording: Bool) {
         self.statusLabel.text = isRecording ? "Запись идёт…" : "Запись не идёт"
         self.recIndicator.setRecording(isRecording)
+        self.startButton.isEnabled = !isRecording
+        self.stopButton.isEnabled = isRecording
     }
 
 

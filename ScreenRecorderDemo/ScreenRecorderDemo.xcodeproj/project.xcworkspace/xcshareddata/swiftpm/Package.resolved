@@ -1,0 +1,24 @@
+{
+  "originHash" : "849c33f8f59c9cb68a4b24e5754ac85c06d8d9305133d093a5a60bcaf1dba464",
+  "pins" : [
+    {
+      "identity" : "activitylabel",
+      "kind" : "remoteSourceControl",
+      "location" : "git@github.com:SwiftExtensions/ActivityLabel.git",
+      "state" : {
+        "revision" : "bba11dbfb3f8bbb7442176966d692d9dd8f70c40",
+        "version" : "1.1.1"
+      }
+    },
+    {
+      "identity" : "avplayerkit",
+      "kind" : "remoteSourceControl",
+      "location" : "git@github.com:SwiftExtensions/AVPlayerKit.git",
+      "state" : {
+        "revision" : "91e03039c6044272fa61f044a68d2cdeee6f5086",
+        "version" : "3.0.0"
+      }
+    }
+  ],
+  "version" : 3
+}

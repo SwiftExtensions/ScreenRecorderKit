@@ -12,16 +12,50 @@ import UIKit
 /**
  Рекордер экрана приложения.
 
- Пишет иерархию view главного окна приложения в видеофайл:
- на каждый кадр `CADisplayLink` рендерит слой окна в пиксель-буфер
- и отдаёт его `AVAssetWriter`. Системное согласие на запись экрана
- не требуется — захватывается рендер собственного приложения,
+ Координирует запись видеофайла: на каждый кадр `CADisplayLink`
+ рендерит иерархию view окна (`ViewRecorder`), дорисовывает
+ кадры видеоплеера (`VideoRecorder`) и звуковые сэмплы
+ (`AudioRecorder`) и отдаёт результат `AVAssetWriter`.
+
+ Системное согласие на запись экрана не требуется —
+ захватывается рендер собственного приложения,
  поэтому запись можно начинать автоматически по сигналу.
 
- Ограничение: записывается только иерархия view —
- видео, камера и защищённый контент не захватываются.
+ Ограничение: камера и защищённый контент не захватываются.
  */
 final class Recorder: NSObject {
+    /**
+     Плеер, кадры и звук текущего айтема которого
+     подмешиваются в запись.
+     */
+    weak var player: AVPlayer? {
+        get { self.videoRecorder.player }
+        set {
+            self.videoRecorder.player = newValue
+            self.audioRecorder.player = newValue
+        }
+    }
+    /**
+     Представление плеера: его прямоугольник на экране
+     заполняется кадром видео.
+     */
+    weak var playerView: UIView? {
+        get { self.videoRecorder.playerView }
+        set { self.videoRecorder.playerView = newValue }
+    }
+
+    /**
+     Рекордер иерархии view окна приложения.
+     */
+    private let viewRecorder = ViewRecorder()
+    /**
+     Рекордер кадров видеоплеера.
+     */
+    private let videoRecorder = VideoRecorder()
+    /**
+     Рекордер звука видеоплеера.
+     */
+    private let audioRecorder = AudioRecorder()
     /**
      Писатель видеофайла.
      */
@@ -59,24 +93,11 @@ final class Recorder: NSObject {
     }
 
     /**
-     Главное окно приложения для захвата.
-     */
-    private var recordWindow: UIWindow? {
-        let sceneWindows = UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .flatMap { $0.windows }
-        let appWindows = sceneWindows.filter {
-            $0.windowLevel == .normal && !$0.isHidden
-        }
-        return appWindows.first { $0.isKeyWindow } ?? appWindows.first
-    }
-
-    /**
      Запускает запись экрана приложения.
      - Parameter completion: Вызывается после фактического старта записи или с ошибкой.
      */
     func startRecording(completion: ((Error?) -> Void)? = nil) {
-        guard let window = self.recordWindow else {
+        guard let window = self.viewRecorder.recordWindow else {
             completion.receive(ScreenRecorderError.recorderUnavailable)
             return
         }
@@ -105,6 +126,7 @@ final class Recorder: NSObject {
         self.writer = nil
         self.adaptor = nil
         self.outputURL = nil
+        self.audioRecorder.reset()
 
         writer.inputs.forEach { $0.markAsFinished() }
         writer.finishWriting {
@@ -146,6 +168,10 @@ final class Recorder: NSObject {
         )
         input.expectsMediaDataInRealTime = true
         writer.add(input)
+        // Звуковая дорожка добавляется только при назначенном плеере
+        if let audioInput = self.audioRecorder.makeInput() {
+            writer.add(audioInput)
+        }
         self.adaptor = AVAssetWriterInputPixelBufferAdaptor(
             assetWriterInput: input,
             sourcePixelBufferAttributes: [
@@ -174,7 +200,7 @@ final class Recorder: NSObject {
      - Parameter link: Связка с обновлением экрана.
      */
     @objc private func captureFrame(_ link: CADisplayLink) {
-        guard let window = self.recordWindow,
+        guard let window = self.viewRecorder.recordWindow,
               let adaptor = self.adaptor,
               adaptor.assetWriterInput.isReadyForMoreMediaData,
               let pool = adaptor.pixelBufferPool else { return }
@@ -187,27 +213,27 @@ final class Recorder: NSObject {
               let buffer = pixelBuffer else { return }
         CVPixelBufferLockBaseAddress(buffer, [])
         defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
-        guard let context = CGContext(
-            data: CVPixelBufferGetBaseAddress(buffer),
-            width: Int(self.frameSize.width),
-            height: Int(self.frameSize.height),
-            bitsPerComponent: 8,
-            bytesPerRow: CVPixelBufferGetBytesPerRow(buffer),
-            space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue
+        guard let context = self.viewRecorder.makeContext(
+            for: buffer, frameSize: self.frameSize
         ) else { return }
 
-        // Контекст пиксель-буфера считает начало координат снизу слева:
-        // отражаем ось Y под систему координат иерархии view
-        context.translateBy(x: 0.0, y: self.frameSize.height)
-        context.scaleBy(x: self.scale, y: -self.scale)
-        window.layer.render(in: context)
+        self.viewRecorder.render(
+            window: window,
+            into: context,
+            scale: self.scale,
+            frameSize: self.frameSize
+        )
+        // Кадр видео и оверлеи плеера дорисовываются после иерархии view:
+        // слой плеера рендерится непрозрачным и накрыл бы кадр
+        self.videoRecorder.draw(in: context, window: window)
 
         let time = CMTime(
             seconds: link.timestamp - self.startTimestamp,
             preferredTimescale: 600
         )
         adaptor.append(buffer, withPresentationTime: time)
+        // Звуковые сэмплы плеера вытягиваются каждый кадр записи
+        self.audioRecorder.drain()
     }
 
 
